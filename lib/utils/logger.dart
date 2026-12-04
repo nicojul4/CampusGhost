@@ -68,17 +68,25 @@ class Logger {
   /// Sanitasi teks agar kredensial atau token otentikasi tidak bocor ke log.
   String sanitize(String input) {
     return input
-        .replaceAll(
+        .replaceAllMapped(
           RegExp(r'(password\s*[:=]\s*)[^\s,;]+', caseSensitive: false),
-          r'$1[REDACTED]',
+          (m) => '${m.group(1)}[REDACTED]',
         )
-        .replaceAll(
+        .replaceAllMapped(
           RegExp(r'(token\s*[:=]\s*)[^\s,;]+', caseSensitive: false),
-          r'$1[REDACTED]',
+          (m) => '${m.group(1)}[REDACTED]',
         )
         .replaceAll(
           RegExp(r'Bearer\s+[A-Za-z0-9\-._~+/]+=*', caseSensitive: false),
           'Bearer [REDACTED]',
+        )
+        .replaceAll(
+          RegExp(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b'),
+          '[EMAIL_REDACTED]',
+        )
+        .replaceAllMapped(
+          RegExp(r'(uid\s*[:=]\s*)[^\s,;]+', caseSensitive: false),
+          (m) => '${m.group(1)}[REDACTED]',
         );
   }
 
@@ -121,11 +129,13 @@ class Logger {
     );
     _addEntry(entry);
 
-    developer.log(
-      '[INFO] $safeMessage',
-      name: '[$module] ${entry.timestamp.toIso8601String()}',
-      level: LogLevel.info.levelValue,
-    );
+    if (kDebugMode) {
+      developer.log(
+        '[INFO] $safeMessage',
+        name: '[$module] ${entry.timestamp.toIso8601String()}',
+        level: LogLevel.info.levelValue,
+      );
+    }
   }
 
   /// Logs a warning message.
@@ -139,44 +149,49 @@ class Logger {
     );
     _addEntry(entry);
 
-    developer.log(
-      '[WARNING] $safeMessage',
-      name: '[$module] ${entry.timestamp.toIso8601String()}',
-      level: LogLevel.warning.levelValue,
-    );
+    if (kDebugMode) {
+      developer.log(
+        '[WARNING] $safeMessage',
+        name: '[$module] ${entry.timestamp.toIso8601String()}',
+        level: LogLevel.warning.levelValue,
+      );
+    }
   }
 
   /// Logs an error message.
   /// Di release mode, error dan stack trace tetap disimpan di ring buffer untuk tracing.
   void error(String module, String message, [Object? error, StackTrace? stackTrace]) {
     final safeMessage = sanitize(message);
+    final safeError = error != null ? sanitize(error.toString()) : null;
     final entry = LogEntry(
       timestamp: DateTime.now(),
       level: LogLevel.error,
       module: module,
       message: safeMessage,
-      error: error,
+      error: safeError,
       stackTrace: stackTrace,
     );
     _addEntry(entry);
 
-    developer.log(
-      '[ERROR] $safeMessage',
-      name: '[$module] ${entry.timestamp.toIso8601String()}',
-      level: LogLevel.error.levelValue,
-    );
-    if (kDebugMode && error != null) {
+    if (kDebugMode) {
       developer.log(
-        'Error: $error',
+        '[ERROR] $safeMessage',
         name: '[$module] ${entry.timestamp.toIso8601String()}',
         level: LogLevel.error.levelValue,
       );
-      if (stackTrace != null) {
+      if (safeError != null) {
         developer.log(
-          'StackTrace: $stackTrace',
+          'Error: $safeError',
           name: '[$module] ${entry.timestamp.toIso8601String()}',
           level: LogLevel.error.levelValue,
         );
+        if (stackTrace != null) {
+          developer.log(
+            'StackTrace: $stackTrace',
+            name: '[$module] ${entry.timestamp.toIso8601String()}',
+            level: LogLevel.error.levelValue,
+          );
+        }
       }
     }
   }

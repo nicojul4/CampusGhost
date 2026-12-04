@@ -1,0 +1,5 @@
+# Dirsearch started Fri Nov 27 12:34:51 2026 as: /usr/lib/python3/dist-packages/dirsearch/dirsearch.py -u https://lppm.pradita.ac.id/
+
+500   186B   https://lppm.pradita.ac.id/%2e%2e//google.com
+301   178B   https://lppm.pradita.ac.id/js    -> REDIRECTS TO: https://lppm.pradita.ac.id/js/
+500   186B   https://lppm.pradita.ac.id/.%2e/%2e%2e/%2e%2e/%2e%2e/etc/passwd

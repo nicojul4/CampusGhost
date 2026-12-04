@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/routes.dart';
@@ -181,7 +182,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   .where((incident) => incident.category == _filter)
                   .toList();
           return ListView(
-            cacheExtent: 400,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(400),
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
             children: [
               Text('Halo, ${_getTimeGreeting()}, $name! ${_getTimeEmoji()}',

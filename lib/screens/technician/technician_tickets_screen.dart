@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/routes.dart';
@@ -183,7 +184,7 @@ class _TechnicianTicketsScreenState
               await Future<void>.delayed(const Duration(milliseconds: 300));
             },
             child: ListView(
-              cacheExtent: 400,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(400),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
                 // Switch Role Banner

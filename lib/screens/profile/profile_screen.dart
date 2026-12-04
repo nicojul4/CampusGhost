@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/routes.dart';
@@ -159,7 +161,7 @@ class ProfileScreen extends ConsumerWidget {
             const Text('Profil', style: TextStyle(fontWeight: FontWeight.w800)),
       ),
       body: ListView(
-        cacheExtent: 400,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(400),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
         children: [
           Container(
@@ -329,14 +331,18 @@ class ProfileScreen extends ConsumerWidget {
                   trailing: const Icon(Icons.swap_horiz_rounded),
                   onTap: () => showRoleSwitcherDialog(context, ref),
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.terminal_rounded, color: Colors.teal),
-                  title: const Text('Log Sistem & Tracing'),
-                  subtitle: const Text('Lihat riwayat log saat aplikasi berjalan'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => SystemLogViewerModal.show(context),
-                ),
+                if (kDebugMode || role.isAdmin || role.isTechnician) ...[
+                  const Divider(height: 1),
+                  ListTile(
+                    leading:
+                        const Icon(Icons.terminal_rounded, color: Colors.teal),
+                    title: const Text('Log Sistem & Tracing'),
+                    subtitle:
+                        const Text('Lihat riwayat log saat aplikasi berjalan'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => SystemLogViewerModal.show(context),
+                  ),
+                ],
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.cleaning_services_outlined,

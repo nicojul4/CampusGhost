@@ -49,12 +49,12 @@ class UserRoleNotifier extends Notifier<UserRole> {
       // 0. Akun khusus demo langsung diarahkan ke peran yang tepat
       if (isDemoAdminEmail(user.email)) {
         state = UserRole.admin;
-        logger.info('UserRoleNotifier', 'Role initialized as admin via demo credentials: ${user.email}');
+        logger.info('UserRoleNotifier', 'Role initialized as admin via demo credentials (email masked)');
         return;
       }
       if (isDemoTechnicianEmail(user.email)) {
         state = UserRole.technician;
-        logger.info('UserRoleNotifier', 'Role initialized as technician via demo credentials: ${user.email}');
+        logger.info('UserRoleNotifier', 'Role initialized as technician via demo credentials (email masked)');
         return;
       }
 

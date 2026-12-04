@@ -164,7 +164,7 @@ class ProfileRepository {
             ...updates,
           });
         }
-        logger.info('ProfileRepository', 'Profile synced to Firestore for ${user.uid}');
+        logger.info('ProfileRepository', 'Profile synced to Firestore (uid masked)');
       } catch (e) {
         logger.info('ProfileRepository', 'Firestore profile sync skipped: $e');
       }

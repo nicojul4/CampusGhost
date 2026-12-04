@@ -1,5 +1,3 @@
-import 'package:campus_ghost/config/routes.dart';
-import 'package:campus_ghost/enums/user_role.dart';
 import 'package:campus_ghost/providers/user_role_provider.dart';
 import 'package:campus_ghost/screens/auth/login_screen.dart';
 import 'package:flutter/material.dart';

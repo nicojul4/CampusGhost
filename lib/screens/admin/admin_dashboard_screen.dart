@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/routes.dart';
@@ -198,7 +199,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         return RefreshIndicator(
           onRefresh: () async => _refreshAll(),
           child: ListView(
-            cacheExtent: 400,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(400),
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
             children: [
               // Admin Banner
@@ -598,7 +599,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           type: CampusNotificationType.inProgress,
         );
     ref.invalidate(adminAuditLogsProvider);
-    if (mounted) {
+    if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Tiket berhasil ditugaskan kepada $chosenTech.'),
@@ -639,7 +640,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     ref.invalidate(reportsProvider);
     ref.invalidate(incidentsProvider);
     ref.invalidate(adminAuditLogsProvider);
-    if (mounted) {
+    if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Laporan dihapus oleh Administrator.')),
       );
@@ -1018,22 +1019,24 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       builder: (dialogCtx) => StatefulBuilder(
         builder: (dialogCtx, setModalState) => AlertDialog(
           title: Text('Ubah Peran: ${user.displayName}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: UserRole.values
-                .map(
-                  (r) => RadioListTile<UserRole>(
-                    value: r,
-                    groupValue: selected,
-                    title: Text(r.label),
-                    subtitle: Text(r.subtitle,
-                        style: const TextStyle(fontSize: 11)),
-                    onChanged: (v) {
-                      if (v != null) setModalState(() => selected = v);
-                    },
-                  ),
-                )
-                .toList(),
+          content: RadioGroup<UserRole>(
+            groupValue: selected,
+            onChanged: (v) {
+              if (v != null) setModalState(() => selected = v);
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: UserRole.values
+                  .map(
+                    (r) => RadioListTile<UserRole>(
+                      value: r,
+                      title: Text(r.label),
+                      subtitle: Text(r.subtitle,
+                          style: const TextStyle(fontSize: 11)),
+                    ),
+                  )
+                  .toList(),
+            ),
           ),
           actions: [
             TextButton(
@@ -1056,7 +1059,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           .updateUserRole(targetUser: user, newRole: confirmed);
       ref.invalidate(adminUsersProvider);
       ref.invalidate(adminAuditLogsProvider);
-      if (mounted) {
+      if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -1065,7 +1068,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         );
       }
     } catch (e) {
-      if (mounted) {
+      if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Gagal mengubah peran: $e')),
         );
@@ -1084,7 +1087,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           .setUserActive(targetUser: user, activate: activate);
       ref.invalidate(adminUsersProvider);
       ref.invalidate(adminAuditLogsProvider);
-      if (mounted) {
+      if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(activate
@@ -1094,7 +1097,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
         );
       }
     } catch (e) {
-      if (mounted) {
+      if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Gagal memperbarui status akun: $e')),
         );

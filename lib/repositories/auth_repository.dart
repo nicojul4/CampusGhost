@@ -231,6 +231,6 @@ class AuthRepository {
       'updatedAt':   FieldValue.serverTimestamp(),
       'lastLoginAt': isNewUser ? null : FieldValue.serverTimestamp(),
     });
-    logger.info('AuthRepository', 'Student profile written for $uid');
+    logger.info('AuthRepository', 'Student profile written (uid masked)');
   }
 }
