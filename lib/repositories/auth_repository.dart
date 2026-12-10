@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../utils/logger.dart';
 
@@ -21,6 +22,9 @@ import '../utils/logger.dart';
 ///   the app can retry the profile write; the onUserProfileCreate trigger will
 ///   also retry Claims assignment if the document is eventually created.
 class AuthRepository {
+  static final GoogleSignIn _googleSignIn = GoogleSignIn.instance;
+  static Future<void>? _googleSignInInitialization;
+
   AuthRepository({
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
@@ -109,18 +113,19 @@ class AuthRepository {
     // provisioningStatus / deactivatedAt / deactivatedBy cannot be present.
     try {
       await _writeStudentProfile(
-        uid:         user.uid,
-        email:       user.email ?? email.trim(),
+        uid: user.uid,
+        email: user.email ?? email.trim(),
         displayName: name.trim(),
-        photoUrl:    user.photoURL,
-        isNewUser:   true,
+        photoUrl: user.photoURL,
+        isNewUser: true,
       );
     } catch (e, st) {
       logger.errorWithStack(
         'AuthRepository',
         'Firestore profile write failed for ${user.uid}. '
-        'Auth account exists but profile is missing.',
-        e, st,
+            'Auth account exists but profile is missing.',
+        e,
+        st,
       );
       rethrow; // surface to AuthService so the user gets feedback
     }
@@ -129,15 +134,33 @@ class AuthRepository {
   }
 
   Future<User> signInWithGoogle() async {
-    final provider = GoogleAuthProvider()
-      ..addScope('email')
-      ..addScope('profile')
-      ..setCustomParameters({'prompt': 'select_account'});
-
     final UserCredential credential;
     if (kIsWeb) {
+      final provider = GoogleAuthProvider()
+        ..addScope('email')
+        ..addScope('profile')
+        ..setCustomParameters({'prompt': 'select_account'});
       credential = await _auth.signInWithPopup(provider);
+    } else if (defaultTargetPlatform == TargetPlatform.android) {
+      _googleSignInInitialization ??= _googleSignIn.initialize();
+      await _googleSignInInitialization;
+
+      final googleUser = await _googleSignIn.authenticate();
+      final idToken = googleUser.authentication.idToken;
+      if (idToken == null) {
+        throw FirebaseAuthException(
+          code: 'invalid-credential',
+          message: 'Google Sign-In did not return an ID token.',
+        );
+      }
+
+      final googleCredential = GoogleAuthProvider.credential(idToken: idToken);
+      credential = await _auth.signInWithCredential(googleCredential);
     } else {
+      final provider = GoogleAuthProvider()
+        ..addScope('email')
+        ..addScope('profile')
+        ..setCustomParameters({'prompt': 'select_account'});
       credential = await _auth.signInWithProvider(provider);
     }
     final user = credential.user;
@@ -147,19 +170,19 @@ class AuthRepository {
     if (isNewUser) {
       try {
         await _writeStudentProfile(
-          uid:         user.uid,
-          email:       user.email ?? '',
-          displayName: user.displayName ??
-              user.email?.split('@').first ??
-              'User',
-          photoUrl:    user.photoURL,
-          isNewUser:   true,
+          uid: user.uid,
+          email: user.email ?? '',
+          displayName:
+              user.displayName ?? user.email?.split('@').first ?? 'User',
+          photoUrl: user.photoURL,
+          isNewUser: true,
         );
       } catch (e, st) {
         logger.errorWithStack(
           'AuthRepository',
           'Firestore profile write failed for new Google user ${user.uid}.',
-          e, st,
+          e,
+          st,
         );
         rethrow;
       }
@@ -182,17 +205,17 @@ class AuthRepository {
           });
         } else {
           await _writeStudentProfile(
-            uid:         user.uid,
-            email:       user.email ?? '',
-            displayName: user.displayName ??
-                user.email?.split('@').first ??
-                'User',
-            photoUrl:    user.photoURL,
-            isNewUser:   false,
+            uid: user.uid,
+            email: user.email ?? '',
+            displayName:
+                user.displayName ?? user.email?.split('@').first ?? 'User',
+            photoUrl: user.photoURL,
+            isNewUser: false,
           );
         }
       } catch (e) {
-        logger.info('AuthRepository', 'Existing Google profile sync skipped: $e');
+        logger.info(
+            'AuthRepository', 'Existing Google profile sync skipped: $e');
       }
     }
 
@@ -212,23 +235,23 @@ class AuthRepository {
   ///   - no privileged fields (roleVersion, provisioningStatus, deactivatedAt,
   ///     deactivatedBy, claimsOutOfSync)
   Future<void> _writeStudentProfile({
-    required String  uid,
-    required String  email,
-    required String  displayName,
+    required String uid,
+    required String email,
+    required String displayName,
     required String? photoUrl,
-    required bool    isNewUser,
+    required bool isNewUser,
   }) async {
     await _firestore.collection('users').doc(uid).set({
-      'uid':         uid,
-      'email':       email,
+      'uid': uid,
+      'email': email,
       'displayName': displayName,
-      'studentId':   null,
-      'program':     null,
-      'photoUrl':    photoUrl,
-      'role':        'student',   // enforced by Security Rules
-      'isActive':    true,        // enforced by Security Rules
-      'createdAt':   FieldValue.serverTimestamp(),
-      'updatedAt':   FieldValue.serverTimestamp(),
+      'studentId': null,
+      'program': null,
+      'photoUrl': photoUrl,
+      'role': 'student', // enforced by Security Rules
+      'isActive': true, // enforced by Security Rules
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
       'lastLoginAt': isNewUser ? null : FieldValue.serverTimestamp(),
     });
     logger.info('AuthRepository', 'Student profile written (uid masked)');
