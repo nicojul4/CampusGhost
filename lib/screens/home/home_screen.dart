@@ -24,8 +24,17 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  final TextEditingController _searchController = TextEditingController();
   String _filter = 'Semua';
+  String _searchQuery = '';
+  String? _buildingFilter;
   bool _welcomeToastShown = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   String _getTimeGreeting() {
     final hour = DateTime.now().hour;
@@ -172,16 +181,44 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           onRetry: () => ref.invalidate(incidentsProvider),
         ),
         data: (items) {
+          final locationList = locations.asData?.value ?? const <LocationModel>[];
           final locationNames = <String, String>{
-            for (final location in locations.asData?.value ?? [])
-              location.id: location.name,
+            for (final location in locationList) location.id: location.name,
           };
-          final visible = _filter == 'Semua'
-              ? items
-              : items
-                  .where((incident) => incident.category == _filter)
-                  .toList();
-          return ListView(
+          final locationBuildings = <String, String>{
+            for (final location in locationList) location.id: location.building,
+          };
+          final query = _searchQuery.trim().toLowerCase();
+          final visible = items.where((incident) {
+            if (_filter != 'Semua' && incident.category != _filter) {
+              return false;
+            }
+            if (_buildingFilter != null) {
+              final bld = locationBuildings[incident.locationId] ?? '';
+              if (!bld.contains(_buildingFilter!)) return false;
+            }
+            if (query.isNotEmpty) {
+              final locName =
+                  (locationNames[incident.locationId] ?? incident.locationId)
+                      .toLowerCase();
+              final bld =
+                  (locationBuildings[incident.locationId] ?? '').toLowerCase();
+              final cat = incident.category.toLowerCase();
+              if (!locName.contains(query) &&
+                  !bld.contains(query) &&
+                  !cat.contains(query)) {
+                return false;
+              }
+            }
+            return true;
+          }).toList();
+          return RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(incidentsProvider);
+              ref.invalidate(reportsProvider);
+              ref.invalidate(locationsProvider);
+            },
+            child: ListView(
             scrollCacheExtent: const ScrollCacheExtent.pixels(400),
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
             children: [
@@ -246,7 +283,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
               const SizedBox(height: 23),
               SectionTitle('Peta Kondisi Kampus',
-                  trailing: Text('DATA LOKAL',
+                  trailing: Text('LIVE SYNC',
                       style: TextStyle(
                           color: colors.primary,
                           fontSize: 9,
@@ -255,7 +292,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               const SizedBox(height: 9),
               _CampusMap(
                 incidents: items,
-                locations: locations.asData?.value ?? const [],
+                locations: locationList,
+                selectedBuilding: _buildingFilter,
+                onSelectBuilding: (building) {
+                  setState(() {
+                    _buildingFilter =
+                        _buildingFilter == building ? null : building;
+                  });
+                },
               ),
               const SizedBox(height: 8),
               Row(children: [
@@ -272,6 +316,42 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     label: const Text('Buat laporan'),
                   )),
               const SizedBox(height: 7),
+              TextField(
+                controller: _searchController,
+                onChanged: (value) => setState(() => _searchQuery = value),
+                decoration: InputDecoration(
+                  hintText: 'Cari lokasi, gedung, atau kategori...',
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Hapus pencarian',
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                  isDense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+              if (_buildingFilter != null) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: InputChip(
+                    avatar: const Icon(Icons.location_on_rounded, size: 16),
+                    label: Text('Gedung: $_buildingFilter'),
+                    onDeleted: () => setState(() => _buildingFilter = null),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 9),
               SizedBox(
                 height: 42,
                 child: ListView(
@@ -308,6 +388,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                     )),
             ],
+            ),
           );
         },
       ),
@@ -502,10 +583,17 @@ class _ReportBanner extends StatelessWidget {
 }
 
 class _CampusMap extends StatelessWidget {
-  const _CampusMap({required this.incidents, required this.locations});
+  const _CampusMap({
+    required this.incidents,
+    required this.locations,
+    this.selectedBuilding,
+    this.onSelectBuilding,
+  });
 
   final List<IncidentModel> incidents;
   final List<LocationModel> locations;
+  final String? selectedBuilding;
+  final ValueChanged<String>? onSelectBuilding;
 
   @override
   Widget build(BuildContext context) {
@@ -531,44 +619,66 @@ class _CampusMap extends StatelessWidget {
             top: 20,
             child: _MapPin(
                 color: _locationColor(context, incidents, 'Gedung 1'),
-                label: 'Gedung 1')),
+                label: 'Gedung 1',
+                selected: selectedBuilding == 'Gedung 1',
+                onTap: onSelectBuilding == null
+                    ? null
+                    : () => onSelectBuilding!('Gedung 1'))),
         Positioned(
             right: 25,
             top: 20,
             child: _MapPin(
                 color: _locationColor(context, incidents, 'Gedung 2'),
-                label: 'Gedung 2')),
+                label: 'Gedung 2',
+                selected: selectedBuilding == 'Gedung 2',
+                onTap: onSelectBuilding == null
+                    ? null
+                    : () => onSelectBuilding!('Gedung 2'))),
         Positioned(
             left: 28,
             bottom: 20,
             child: _MapPin(
                 color: _locationColor(context, incidents, 'Perpustakaan'),
-                label: 'Perpustakaan')),
+                label: 'Perpustakaan',
+                selected: selectedBuilding == 'Perpustakaan',
+                onTap: onSelectBuilding == null
+                    ? null
+                    : () => onSelectBuilding!('Perpustakaan'))),
         Positioned(
             left: 152,
             top: 87,
             child: _MapPin(
                 color: _locationColor(context, incidents, 'Kantin'),
-                label: 'Kantin')),
+                label: 'Kantin',
+                selected: selectedBuilding == 'Kantin',
+                onTap: onSelectBuilding == null
+                    ? null
+                    : () => onSelectBuilding!('Kantin'))),
         Positioned(
             right: 30,
             bottom: 20,
             child: _MapPin(
                 color: _locationColor(context, incidents, 'Parkiran'),
-                label: 'Parkiran')),
-        Positioned(
-            right: 18,
-            top: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-              decoration: BoxDecoration(
-                  color: colors.surface.withValues(alpha: .94),
-                  borderRadius: BorderRadius.circular(20)),
-              child: Text('${incidents.length} gangguan',
-                  style: TextStyle(
-                      color: colors.onSurface,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700)),
+                label: 'Parkiran',
+                selected: selectedBuilding == 'Parkiran',
+                onTap: onSelectBuilding == null
+                    ? null
+                    : () => onSelectBuilding!('Parkiran'))),
+        Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                decoration: BoxDecoration(
+                    color: colors.surface.withValues(alpha: .94),
+                    borderRadius: BorderRadius.circular(20)),
+                child: Text('${incidents.length} gangguan',
+                    style: TextStyle(
+                        color: colors.onSurface,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700)),
+              ),
             )),
       ]),
     );
@@ -590,19 +700,34 @@ class _CampusMap extends StatelessWidget {
 }
 
 class _MapPin extends StatelessWidget {
-  const _MapPin({required this.color, required this.label});
+  const _MapPin({
+    required this.color,
+    required this.label,
+    this.selected = false,
+    this.onTap,
+  });
 
   final Color color;
   final String label;
+  final bool selected;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Column(children: [
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Column(children: [
         Container(
           width: 30,
           height: 30,
           decoration: BoxDecoration(
               color: color,
               shape: BoxShape.circle,
+              border: selected
+                  ? Border.all(color: colors.onSurface, width: 2.2)
+                  : null,
               boxShadow: [
                 BoxShadow(color: color.withValues(alpha: .25), blurRadius: 8)
               ]),
@@ -613,12 +738,17 @@ class _MapPin extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
+              color: selected ? colors.primaryContainer : colors.surface,
               borderRadius: BorderRadius.circular(8)),
           child: Text(label,
-              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700)),
+              style: TextStyle(
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? colors.onPrimaryContainer : null)),
         ),
-      ]);
+      ]),
+    );
+  }
 }
 
 class _MapLegend extends StatelessWidget {

@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../config/routes.dart';
 import '../../models/user_model.dart';
@@ -14,6 +15,10 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static const _rememberEnabledKey = 'login_remember_enabled';
+  static const _rememberedEmailKey = 'login_remembered_email';
+  static const _secureStorage = FlutterSecureStorage();
+
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -21,6 +26,52 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _remember = true;
   bool _loading = false;
   bool _googleLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRememberedEmail();
+  }
+
+  Future<void> _loadRememberedEmail() async {
+    try {
+      final enabled = await _secureStorage.read(key: _rememberEnabledKey);
+      final savedEmail = await _secureStorage.read(key: _rememberedEmailKey);
+      if (!mounted) return;
+      setState(() {
+        if (enabled != null) {
+          _remember = enabled == 'true';
+        }
+        if (_remember &&
+            savedEmail != null &&
+            savedEmail.trim().isNotEmpty &&
+            _email.text.isEmpty) {
+          _email.text = savedEmail.trim();
+        }
+      });
+    } catch (_) {
+      // Abaikan jika platform storage tidak tersedia (mis. saat widget test).
+    }
+  }
+
+  Future<void> _persistRememberPreference(String email) async {
+    try {
+      await _secureStorage.write(
+        key: _rememberEnabledKey,
+        value: _remember.toString(),
+      );
+      if (_remember) {
+        await _secureStorage.write(
+          key: _rememberedEmailKey,
+          value: email.trim(),
+        );
+      } else {
+        await _secureStorage.delete(key: _rememberedEmailKey);
+      }
+    } catch (_) {
+      // Kegagalan penyimpanan preferensi tidak boleh menghalangi proses login.
+    }
+  }
 
   @override
   void dispose() {
@@ -92,6 +143,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!mounted) return;
     if (user != null) {
+      await _persistRememberPreference(_email.text);
+      if (!mounted) return;
       Navigator.pushReplacementNamed(context, _targetRouteForEmail(user.email));
     }
   }
