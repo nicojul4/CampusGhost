@@ -21,6 +21,12 @@ Campus Ghost adalah aplikasi Flutter untuk melihat kondisi fasilitas kampus dan 
 
 Manifest Android meminta izin lokasi dan kamera saat fitur digunakan. Lokasi dapat dilewati dengan titik default Kampus Pradita; kategori Wi-Fi membolehkan laporan tanpa foto, sedangkan kategori lain meminta foto bukti maksimal 1 MB.
 
+### Mengunduh candidate release Android
+
+Candidate release dapat dibuat dari tab **Actions → Candidate release → Run workflow** dengan tag seperti `v1.0.0-rc.1`, atau dengan mendorong tag `v*-rc*` / `v*-beta*`. Setelah workflow selesai, buka **Releases** untuk mengunduh `app-release.apk`. GitHub juga menyediakan source code dalam format `.zip` dan `.tar.gz` di halaman release yang sama.
+
+APK candidate saat ini ditandatangani dengan debug key Gradle, sehingga cocok untuk uji coba dan tidak ditujukan sebagai rilis produksi.
+
 ### Fitur dan manfaat untuk pengguna
 
 - **Autentikasi Firebase** — daftar, login, sesi otomatis, route privat, dan logout. UID mengisolasi data laporan lokal antar akun pada perangkat yang sama.
