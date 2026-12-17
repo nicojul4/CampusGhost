@@ -35,12 +35,6 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Set up Android SDK command-line tools
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK 37
-        run: sdkmanager "platforms;android-37"
-
       - name: Install dependencies
         run: flutter pub get
 
