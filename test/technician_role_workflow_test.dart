@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:campus_ghost/enums/incident_status.dart';
@@ -6,10 +7,55 @@ import 'package:campus_ghost/enums/report_status.dart';
 import 'package:campus_ghost/enums/user_role.dart';
 import 'package:campus_ghost/models/notification_model.dart';
 import 'package:campus_ghost/models/report_model.dart';
+import 'package:campus_ghost/providers/firebase_provider.dart';
 import 'package:campus_ghost/providers/notification_provider.dart';
 import 'package:campus_ghost/providers/report_provider.dart';
 import 'package:campus_ghost/providers/technician_tickets_provider.dart';
+import 'package:campus_ghost/providers/user_role_provider.dart';
 import 'package:campus_ghost/repositories/report_repository.dart';
+import 'package:campus_ghost/services/local_campus_store.dart';
+
+class _FakeMemorySecureStorage extends Fake implements FlutterSecureStorage {
+  final Map<String, String> data = {};
+
+  @override
+  Future<String?> read({
+    required String key,
+    IOSOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    MacOsOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      data[key];
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    IOSOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    MacOsOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    if (value == null) {
+      data.remove(key);
+    } else {
+      data[key] = value;
+    }
+  }
+}
+
+class _FixedUserRoleNotifier extends UserRoleNotifier {
+  _FixedUserRoleNotifier(this._role);
+  final UserRole _role;
+
+  @override
+  UserRole build() => _role;
+}
 
 class FakeReportRepository extends Fake implements ReportRepository {
   ReportStatus? lastUpdatedStatus;
@@ -90,14 +136,28 @@ void main() {
       expect(IncidentStatus.fromValue('Sedang Dikerjakan'), equals(IncidentStatus.inProgress));
     });
 
-    test('TechnicianAction updates report status and dispatches live notification', () async {
+    test('TechnicianAction updates report status and forwards notification to student', () async {
       final fakeRepo = FakeReportRepository();
-      final container = ProviderContainer(overrides: [
-        reportRepositoryProvider.overrideWithValue(fakeRepo),
-      ]);
-      addTearDown(container.dispose);
+      final store = LocalCampusStore(_FakeMemorySecureStorage(), enableTimer: false);
+      addTearDown(store.dispose);
 
-      final notifsBefore = container.read(notificationsProvider).length;
+      final techContainer = ProviderContainer(overrides: [
+        reportRepositoryProvider.overrideWithValue(fakeRepo),
+        localCampusStoreProvider.overrideWithValue(store),
+        activeUserIdProvider.overrideWithValue('tech_ga_1'),
+        userRoleProvider.overrideWith(() => _FixedUserRoleNotifier(UserRole.technician)),
+      ]);
+      addTearDown(techContainer.dispose);
+
+      final studentContainer = ProviderContainer(overrides: [
+        localCampusStoreProvider.overrideWithValue(store),
+        activeUserIdProvider.overrideWithValue('user_student'),
+        userRoleProvider.overrideWith(() => _FixedUserRoleNotifier(UserRole.student)),
+      ]);
+      addTearDown(studentContainer.dispose);
+
+      // Mulai listen notifikasi mahasiswa secara realtime
+      final notifsBefore = studentContainer.read(notificationsProvider).length;
 
       final report = ReportModel(
         id: 'test_rep_101',
@@ -111,16 +171,17 @@ void main() {
         updatedAt: DateTime.now(),
       );
 
-      final technicianAction = container.read(technicianActionProvider);
+      final technicianAction = techContainer.read(technicianActionProvider);
 
       // 1. Teknisi klik "Mulai Kerjakan"
       await technicianAction.startWorking(report);
+      await Future<void>.delayed(Duration.zero);
 
       expect(fakeRepo.lastUpdatedReportId, equals('test_rep_101'));
       expect(fakeRepo.lastUpdatedStatus, equals(ReportStatus.inProgress));
       expect(fakeRepo.lastAssignedTo, isNotEmpty);
 
-      final notifsAfterStart = container.read(notificationsProvider);
+      final notifsAfterStart = studentContainer.read(notificationsProvider);
       expect(notifsAfterStart.length, equals(notifsBefore + 1));
       expect(notifsAfterStart.first.title, contains('Sedang Diperbaiki'));
       expect(notifsAfterStart.first.type, equals(CampusNotificationType.inProgress));
@@ -130,6 +191,7 @@ void main() {
         report,
         technicianNote: 'Filter AC dibersihkan dan suhu sudah normal.',
       );
+      await Future<void>.delayed(Duration.zero);
 
       expect(fakeRepo.lastUpdatedStatus, equals(ReportStatus.resolved));
       expect(
@@ -137,7 +199,7 @@ void main() {
         equals('Filter AC dibersihkan dan suhu sudah normal.'),
       );
 
-      final notifsAfterResolve = container.read(notificationsProvider);
+      final notifsAfterResolve = studentContainer.read(notificationsProvider);
       expect(notifsAfterResolve.length, equals(notifsBefore + 2));
       expect(notifsAfterResolve.first.title, contains('Perbaikan Selesai'));
       expect(notifsAfterResolve.first.message, contains('Filter AC dibersihkan'));

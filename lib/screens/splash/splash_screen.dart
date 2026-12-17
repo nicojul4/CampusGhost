@@ -41,7 +41,10 @@ class SmoothPageRoute<T> extends PageRouteBuilder<T> {
 
 /// Halaman Intro / Splash Screen dengan animasi logo CampusGhost yang halus.
 class SplashScreen extends ConsumerStatefulWidget {
-  const SplashScreen({super.key});
+  const SplashScreen({super.key, this.openHome = false});
+
+  /// Return from a signed-in area to the animated home entry point.
+  final bool openHome;
 
   @override
   ConsumerState<SplashScreen> createState() => _SplashScreenState();
@@ -168,7 +171,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     await ref.read(userRoleProvider.notifier).refreshFromToken();
     final role = ref.read(userRoleProvider);
 
-    final Widget targetScreen = switch (role) {
+    final Widget targetScreen = widget.openHome
+        ? const DashboardScreen()
+        : switch (role) {
       UserRole.admin => const AdminDashboardScreen(),
       UserRole.technician => const TechnicianTicketsScreen(),
       UserRole.student => const DashboardScreen(),

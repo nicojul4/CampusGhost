@@ -43,7 +43,8 @@ class ReportRepository {
     final currentUser = _auth.currentUser;
     if (currentUser == null) return null;
     try {
-      final storedName = (await _store.readProfileName(currentUser.uid))?.trim();
+      final storedName =
+          (await _store.readProfileName(currentUser.uid))?.trim();
       if (storedName != null && storedName.isNotEmpty) return storedName;
     } catch (_) {}
     try {
@@ -57,13 +58,52 @@ class ReportRepository {
     return null;
   }
 
-  Stream<List<ReportModel>> watchReportsForUser([String? targetUserId]) async* {
+  Stream<List<ReportModel>> watchReportsForUser([String? targetUserId]) {
     final userId = targetUserId ?? _currentUserId();
-    await for (final values in _store.watchReports(userId)) {
-      yield values.map((value) => _toModel(value, values)).toList()
+    final controller = StreamController<List<ReportModel>>();
+    var localReports = <ReportModel>[];
+    var remoteReports = <ReportModel>[];
+
+    void emitMerged() {
+      if (controller.isClosed) return;
+      final merged = <String, ReportModel>{};
+      for (final report in localReports) {
+        merged[report.id] = report;
+      }
+      for (final report in remoteReports) {
+        final local = merged[report.id];
+        if (local == null ||
+            (report.updatedAt ?? report.createdAt ?? DateTime(0))
+                .isAfter(local.updatedAt ?? local.createdAt ?? DateTime(0))) {
+          merged[report.id] = report;
+        }
+      }
+      final reports = merged.values.toList()
         ..sort((a, b) =>
             (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
+      controller.add(reports);
     }
+
+    final localSub = _store.watchReports(userId).listen((values) {
+      localReports = values.map((value) => _toModel(value, values)).toList();
+      emitMerged();
+    }, onError: controller.addError);
+    final remoteSub = _firestoreService?.watchReports(forUserId: userId).listen(
+      (reports) {
+        remoteReports = reports;
+        emitMerged();
+      },
+      onError: (Object error, StackTrace stack) {
+        logger.info('ReportRepository',
+            'Firestore user report stream unavailable: $error');
+      },
+    );
+
+    controller.onCancel = () async {
+      await localSub.cancel();
+      await remoteSub?.cancel();
+    };
+    return controller.stream;
   }
 
   Stream<List<ReportModel>> watchAll([String? targetUserId]) =>
@@ -88,7 +128,8 @@ class ReportRepository {
           merged[item.id] = item;
         } else {
           final remoteTime = item.updatedAt ?? item.createdAt ?? DateTime(0);
-          final localTime = existing.updatedAt ?? existing.createdAt ?? DateTime(0);
+          final localTime =
+              existing.updatedAt ?? existing.createdAt ?? DateTime(0);
           if (remoteTime.isAfter(localTime)) {
             merged[item.id] = item;
           }
@@ -106,7 +147,8 @@ class ReportRepository {
         emitMerged();
       },
       onError: (Object error, StackTrace stack) {
-        logger.errorWithStack('ReportRepository', 'Error reading local all reports', error, stack);
+        logger.errorWithStack('ReportRepository',
+            'Error reading local all reports', error, stack);
       },
     );
 
@@ -120,7 +162,8 @@ class ReportRepository {
         onError: (Object error) {
           // Dalam mode preview lokal tanpa custom claim backend, Firestore dapat menolak
           // query lintas user; fallback tetap aman menggunakan penyimpanan lokal.
-          logger.info('ReportRepository', 'Firestore cross-user watch fallback to local: $error');
+          logger.info('ReportRepository',
+              'Firestore cross-user watch fallback to local: $error');
         },
       );
     }
@@ -410,10 +453,14 @@ class ReportRepository {
           technicianNote: technicianNote,
           resolvedAt: resolvedAt,
         );
-        logger.info('ReportRepository', 'Ticket updated in Firestore successfully');
+        logger.info(
+            'ReportRepository', 'Ticket updated in Firestore successfully');
       } catch (e, stackTrace) {
-        logger.errorWithStack('ReportRepository',
-            'Failed to update ticket in Firestore (local state preserved)', e, stackTrace);
+        logger.errorWithStack(
+            'ReportRepository',
+            'Failed to update ticket in Firestore (local state preserved)',
+            e,
+            stackTrace);
       }
     }
   }

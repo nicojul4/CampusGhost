@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../enums/user_role.dart';
+import 'auth_provider.dart';
 import '../utils/logger.dart';
 
 /// User role provider that reads role from Firebase Custom Claims
@@ -12,7 +13,29 @@ import '../utils/logger.dart';
 class UserRoleNotifier extends Notifier<UserRole> {
   @override
   UserRole build() {
-    // Initialize from token asynchronously
+    // Update the role whenever authentication changes. Without this listener,
+    // a provider first built while signed out could remain "student" after
+    // demo-admin login until a token refresh happened.
+    ref.listen(authStateProvider, (previous, next) {
+      next.whenData((user) {
+        if (user == null) {
+          state = UserRole.student;
+        } else if (isDemoAdminEmail(user.email)) {
+          state = UserRole.admin;
+        } else if (isDemoTechnicianEmail(user.email)) {
+          state = UserRole.technician;
+        } else {
+          _initializeFromToken();
+        }
+      });
+    });
+
+    // Resolve known demo roles synchronously to avoid a student-role frame.
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (isDemoAdminEmail(currentUser?.email)) return UserRole.admin;
+    if (isDemoTechnicianEmail(currentUser?.email)) return UserRole.technician;
+
+    // Initialize standard account role asynchronously from claims/profile.
     _initializeFromToken();
     return UserRole.student; // Default while loading
   }

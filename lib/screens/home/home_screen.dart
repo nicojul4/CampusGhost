@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../config/routes.dart';
+import '../../enums/report_status.dart';
 import '../../enums/facility_severity.dart';
 import '../../enums/report_category.dart';
 import '../../models/incident_model.dart';
 import '../../models/location_model.dart';
+import '../../models/notification_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/firebase_provider.dart';
 import '../../providers/incident_provider.dart';
@@ -14,6 +17,7 @@ import '../../providers/location_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../providers/report_provider.dart';
 import '../../providers/user_role_provider.dart';
+import '../../services/local_notification_service.dart';
 import '../../widgets/campus_ui.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -29,6 +33,44 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   String _searchQuery = '';
   String? _buildingFilter;
   bool _welcomeToastShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _askNotificationPermission());
+  }
+
+  Future<void> _askNotificationPermission() async {
+    const storage = FlutterSecureStorage();
+    const key = 'notification_permission_prompted';
+    if (await storage.read(key: key) == 'true' || !mounted) return;
+    await storage.write(key: key, value: 'true');
+    if (!mounted) return;
+    final allow = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.notifications_active_outlined),
+        title: const Text('Aktifkan notifikasi?'),
+        content: const Text(
+          'Kami dapat memberi tahu saat laporan Anda mulai ditangani atau selesai, serta mengirim pembaruan penting aplikasi.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Nanti'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Lanjutkan'),
+          ),
+        ],
+      ),
+    );
+    if (allow == true && mounted) {
+      await LocalNotificationService.instance.requestPermission();
+    }
+  }
 
   @override
   void dispose() {
@@ -100,7 +142,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
               ],
               border: Border.all(
-                color: isDark ? const Color(0xFF2E4633) : const Color(0xFF1B8A4D),
+                color:
+                    isDark ? const Color(0xFF2E4633) : const Color(0xFF1B8A4D),
                 width: 1.2,
               ),
             ),
@@ -158,6 +201,32 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final reports = ref.watch(reportsProvider);
     final locations = ref.watch(locationsProvider);
     final role = ref.watch(userRoleProvider);
+    ref.listen(reportsProvider, (previous, next) {
+      final before = previous?.asData?.value;
+      final after = next.asData?.value;
+      if (before == null || after == null) return;
+      final oldById = {for (final report in before) report.id: report};
+      for (final report in after) {
+        final old = oldById[report.id];
+        if (old == null || old.status == report.status) continue;
+        if (report.status == ReportStatus.active) continue;
+        final resolved = report.status == ReportStatus.resolved;
+        final title =
+            resolved ? 'Laporan selesai ditangani' : 'Laporan diperbarui';
+        final message = resolved
+            ? 'Laporan ${report.category} di ${report.locationId} telah selesai.'
+            : 'Laporan ${report.category} di ${report.locationId} sedang ditangani Teknisi GA.';
+        ref.read(notificationsProvider.notifier).addNotification(
+              id: 'notif_status_${report.id}_${report.status.name}',
+              title: title,
+              message: message,
+              category: report.category,
+              type: resolved
+                  ? CampusNotificationType.resolved
+                  : CampusNotificationType.inProgress,
+            );
+      }
+    });
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final user = ref.watch(authStateProvider).asData?.value ??
@@ -181,7 +250,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           onRetry: () => ref.invalidate(incidentsProvider),
         ),
         data: (items) {
-          final locationList = locations.asData?.value ?? const <LocationModel>[];
+          final locationList =
+              locations.asData?.value ?? const <LocationModel>[];
           final locationNames = <String, String>{
             for (final location in locationList) location.id: location.name,
           };
@@ -219,175 +289,177 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ref.invalidate(locationsProvider);
             },
             child: ListView(
-            scrollCacheExtent: const ScrollCacheExtent.pixels(400),
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
-            children: [
-              Text('Halo, ${_getTimeGreeting()}, $name! ${_getTimeEmoji()}',
-                  style: TextStyle(
-                      color: colors.primary,
-                      fontSize: 23,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              Text('Pantau kondisi fasilitas kampus hari ini.',
-                  style: TextStyle(color: colors.onSurfaceVariant)),
-              const SizedBox(height: 17),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF1E2B21)
-                      : const Color(0xFFE7F3EA),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(400),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
+              children: [
+                Text('Halo, ${_getTimeGreeting()}, $name! ${_getTimeEmoji()}',
+                    style: TextStyle(
+                        color: colors.primary,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text('Pantau kondisi fasilitas kampus hari ini.',
+                    style: TextStyle(color: colors.onSurfaceVariant)),
+                const SizedBox(height: 17),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
                     color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFF2E4633)
-                        : const Color(0xFFC8E3D0),
-                  ),
-                ),
-                child: Row(children: [
-                  const Icon(Icons.wifi_tethering_rounded,
-                      color: campusGreen, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Live Campus Monitoring: Laporan fasilitas tersinkronisasi otomatis untuk seluruh civitas kampus.',
-                      style: TextStyle(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? colors.onSurface
-                            : const Color(0xFF183B22),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        height: 1.35,
-                      ),
+                        ? const Color(0xFF1E2B21)
+                        : const Color(0xFFE7F3EA),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF2E4633)
+                          : const Color(0xFFC8E3D0),
                     ),
                   ),
-                ]),
-              ),
-              const SizedBox(height: 14),
-              reports.when(
-                loading: () => const LinearProgressIndicator(),
-                error: (_, __) => _StatsRow(
-                    reportCount: 0,
-                    incidentCount: items.length,
-                    criticalCount: _criticalCount(items)),
-                data: (reportItems) => _StatsRow(
-                    reportCount: reportItems.length,
-                    incidentCount: items.length,
-                    criticalCount: _criticalCount(items)),
-              ),
-              const SizedBox(height: 22),
-              _ReportBanner(
-                onCreate: () =>
-                    Navigator.pushNamed(context, AppRoutes.createReport),
-              ),
-              const SizedBox(height: 23),
-              SectionTitle('Peta Kondisi Kampus',
-                  trailing: Text('LIVE SYNC',
-                      style: TextStyle(
-                          color: colors.primary,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: .5))),
-              const SizedBox(height: 9),
-              _CampusMap(
-                incidents: items,
-                locations: locationList,
-                selectedBuilding: _buildingFilter,
-                onSelectBuilding: (building) {
-                  setState(() {
-                    _buildingFilter =
-                        _buildingFilter == building ? null : building;
-                  });
-                },
-              ),
-              const SizedBox(height: 8),
-              Row(children: [
-                _MapLegend(color: colors.primary, label: 'Normal'),
-                const SizedBox(width: 16),
-                _MapLegend(color: colors.error, label: 'Ada laporan gangguan'),
-              ]),
-              const SizedBox(height: 21),
-              SectionTitle('Gangguan fasilitas',
-                  trailing: TextButton.icon(
-                    onPressed: () =>
-                        Navigator.pushNamed(context, AppRoutes.createReport),
-                    icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('Buat laporan'),
-                  )),
-              const SizedBox(height: 7),
-              TextField(
-                controller: _searchController,
-                onChanged: (value) => setState(() => _searchQuery = value),
-                decoration: InputDecoration(
-                  hintText: 'Cari lokasi, gedung, atau kategori...',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? IconButton(
-                          tooltip: 'Hapus pencarian',
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                        )
-                      : null,
-                  isDense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-              ),
-              if (_buildingFilter != null) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: InputChip(
-                    avatar: const Icon(Icons.location_on_rounded, size: 16),
-                    label: Text('Gedung: $_buildingFilter'),
-                    onDeleted: () => setState(() => _buildingFilter = null),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 9),
-              SizedBox(
-                height: 42,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    'Semua',
-                    ...ReportCategory.values.map((category) => category.value),
-                  ]
-                      .map((category) => Padding(
-                            padding: const EdgeInsets.only(right: 7),
-                            child: ChoiceChip(
-                              label: Text(category),
-                              selected: _filter == category,
-                              onSelected: (_) =>
-                                  setState(() => _filter = category),
-                            ),
-                          ))
-                      .toList(),
-                ),
-              ),
-              const SizedBox(height: 11),
-              if (visible.isEmpty)
-                const _EmptyIncidents()
-              else
-                ...visible.map((incident) => Padding(
-                      padding: const EdgeInsets.only(bottom: 9),
-                      child: _IncidentCard(
-                        incident: incident,
-                        locationName: locationNames[incident.locationId] ??
-                            incident.locationId,
-                        onTap: () => Navigator.pushNamed(
-                            context, AppRoutes.detail,
-                            arguments: incident.id),
+                  child: Row(children: [
+                    const Icon(Icons.wifi_tethering_rounded,
+                        color: campusGreen, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Live Campus Monitoring: Laporan fasilitas tersinkronisasi otomatis untuk seluruh civitas kampus.',
+                        style: TextStyle(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? colors.onSurface
+                              : const Color(0xFF183B22),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                        ),
                       ),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 14),
+                reports.when(
+                  loading: () => const LinearProgressIndicator(),
+                  error: (_, __) => _StatsRow(
+                      reportCount: 0,
+                      incidentCount: items.length,
+                      criticalCount: _criticalCount(items)),
+                  data: (reportItems) => _StatsRow(
+                      reportCount: reportItems.length,
+                      incidentCount: items.length,
+                      criticalCount: _criticalCount(items)),
+                ),
+                const SizedBox(height: 22),
+                _ReportBanner(
+                  onCreate: () =>
+                      Navigator.pushNamed(context, AppRoutes.createReport),
+                ),
+                const SizedBox(height: 23),
+                SectionTitle('Peta Kondisi Kampus',
+                    trailing: Text('LIVE SYNC',
+                        style: TextStyle(
+                            color: colors.primary,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: .5))),
+                const SizedBox(height: 9),
+                _CampusMap(
+                  incidents: items,
+                  locations: locationList,
+                  selectedBuilding: _buildingFilter,
+                  onSelectBuilding: (building) {
+                    setState(() {
+                      _buildingFilter =
+                          _buildingFilter == building ? null : building;
+                    });
+                  },
+                ),
+                const SizedBox(height: 8),
+                Row(children: [
+                  _MapLegend(color: colors.primary, label: 'Normal'),
+                  const SizedBox(width: 16),
+                  _MapLegend(
+                      color: colors.error, label: 'Ada laporan gangguan'),
+                ]),
+                const SizedBox(height: 21),
+                SectionTitle('Gangguan fasilitas',
+                    trailing: TextButton.icon(
+                      onPressed: () =>
+                          Navigator.pushNamed(context, AppRoutes.createReport),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('Buat laporan'),
                     )),
-            ],
+                const SizedBox(height: 7),
+                TextField(
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => _searchQuery = value),
+                  decoration: InputDecoration(
+                    hintText: 'Cari lokasi, gedung, atau kategori...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Hapus pencarian',
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+                if (_buildingFilter != null) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: InputChip(
+                      avatar: const Icon(Icons.location_on_rounded, size: 16),
+                      label: Text('Gedung: $_buildingFilter'),
+                      onDeleted: () => setState(() => _buildingFilter = null),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 9),
+                SizedBox(
+                  height: 42,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      'Semua',
+                      ...ReportCategory.values
+                          .map((category) => category.value),
+                    ]
+                        .map((category) => Padding(
+                              padding: const EdgeInsets.only(right: 7),
+                              child: ChoiceChip(
+                                label: Text(category),
+                                selected: _filter == category,
+                                onSelected: (_) =>
+                                    setState(() => _filter = category),
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ),
+                const SizedBox(height: 11),
+                if (visible.isEmpty)
+                  const _EmptyIncidents()
+                else
+                  ...visible.map((incident) => Padding(
+                        padding: const EdgeInsets.only(bottom: 9),
+                        child: _IncidentCard(
+                          incident: incident,
+                          locationName: locationNames[incident.locationId] ??
+                              incident.locationId,
+                          onTap: () => Navigator.pushNamed(
+                              context, AppRoutes.detail,
+                              arguments: incident.id),
+                        ),
+                      )),
+              ],
             ),
           );
         },

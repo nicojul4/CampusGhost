@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../config/routes.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
+import '../../services/biometric_auth_service.dart';
 import '../../widgets/campus_ui.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -18,6 +19,7 @@ class _LoginScreenState extends State<LoginScreen> {
   static const _rememberEnabledKey = 'login_remember_enabled';
   static const _rememberedEmailKey = 'login_remembered_email';
   static const _secureStorage = FlutterSecureStorage();
+  final _biometricAuth = BiometricAuthService();
 
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
@@ -26,11 +28,44 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _remember = true;
   bool _loading = false;
   bool _googleLoading = false;
+  bool _biometricLoading = false;
+  bool _biometricOptIn = false;
 
   @override
   void initState() {
     super.initState();
     _loadRememberedEmail();
+    _loadBiometricPreference();
+  }
+
+  Future<void> _loadBiometricPreference() async {
+    final enabled = await _biometricAuth.isEnabled;
+    if (mounted) setState(() => _biometricOptIn = enabled);
+  }
+
+  Future<void> _toggleBiometric(bool enabled) async {
+    if (!enabled) {
+      await _biometricAuth.clearCredentials();
+      if (!mounted) return;
+      setState(() => _biometricOptIn = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Login biometrik dinonaktifkan di perangkat ini.'),
+      ));
+      return;
+    }
+
+    if (!await _biometricAuth.canAuthenticate()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+          'Biometrik belum tersedia. Daftarkan sidik jari atau Face ID di pengaturan perangkat.',
+        ),
+      ));
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _biometricOptIn = true);
   }
 
   Future<void> _loadRememberedEmail() async {
@@ -112,7 +147,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _login() async {
-    if (!_formKey.currentState!.validate() || _loading || _googleLoading) return;
+    if (!_formKey.currentState!.validate() || _loading || _googleLoading) {
+      return;
+    }
     setState(() => _loading = true);
     UserModel? user;
     try {
@@ -144,9 +181,95 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
     if (user != null) {
       await _persistRememberPreference(_email.text);
+      if (_biometricOptIn) {
+        final saved = await _biometricAuth.saveCredentials(
+          email: _email.text,
+          password: _password.text,
+        );
+        if (!saved && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Login berhasil, tetapi biometrik gagal disimpan.'),
+          ));
+        }
+      }
       if (!mounted) return;
       Navigator.pushReplacementNamed(context, _targetRouteForEmail(user.email));
     }
+  }
+
+  Future<void> _loginWithBiometrics() async {
+    if (_loading || _googleLoading || _biometricLoading) return;
+
+    if (!await _biometricAuth.isEnabled) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+          'Masuk dengan email dan kata sandi terlebih dahulu, lalu aktifkan login biometrik.',
+        ),
+      ));
+      return;
+    }
+
+    setState(() => _biometricLoading = true);
+    UserModel? user;
+    BiometricCredentials? credentials;
+    try {
+      if (!await _biometricAuth.canAuthenticate()) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Biometrik tidak tersedia di perangkat ini.'),
+          ));
+        }
+        return;
+      }
+
+      if (!await _biometricAuth.authenticate()) return;
+      credentials = await _biometricAuth.readCredentials();
+      if (credentials == null) {
+        await _biometricAuth.clearCredentials();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Data login biometrik tidak ditemukan. Masuk kembali dengan kata sandi.'),
+          ));
+        }
+        return;
+      }
+
+      user = await const AuthService().signIn(
+        email: credentials.email,
+        password: credentials.password,
+      );
+    } on FirebaseAuthException catch (error) {
+      if (error.code == 'invalid-credential' ||
+          error.code == 'wrong-password' ||
+          error.code == 'user-not-found') {
+        await _biometricAuth.clearCredentials();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+            error.code == 'network-request-failed'
+                ? 'Tidak dapat terhubung. Periksa koneksi internet Anda.'
+                : 'Login biometrik gagal. Masuk dengan kata sandi untuk mengaktifkannya kembali.',
+          ),
+        ));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Login biometrik gagal. Silakan coba lagi.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _biometricLoading = false);
+    }
+
+    if (!mounted || user == null || credentials == null) return;
+    Navigator.pushReplacementNamed(
+      context,
+      _targetRouteForEmail(user.email),
+    );
   }
 
   Future<void> _loginWithGoogle() async {
@@ -163,8 +286,7 @@ class _LoginScreenState extends State<LoginScreen> {
             'Akun dengan email ini sudah terdaftar melalui metode lain.',
           'network-request-failed' =>
             'Tidak dapat terhubung. Periksa koneksi internet Anda.',
-          _ =>
-            'Gagal masuk dengan Google: ${error.message ?? error.code}',
+          _ => 'Gagal masuk dengan Google: ${error.message ?? error.code}',
         };
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(message)));
@@ -230,8 +352,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 14),
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     decoration: BoxDecoration(
                       color: isDark
                           ? const Color(0xFF1E2B21)
@@ -252,9 +374,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           'CAMPUSGHOST × PRADITA UNIVERSITY',
                           style: TextStyle(
                             fontSize: 10.5,
-                            color: isDark
-                                ? const Color(0xFF8FE1AA)
-                                : campusGreen,
+                            color:
+                                isDark ? const Color(0xFF8FE1AA) : campusGreen,
                             fontWeight: FontWeight.w800,
                             letterSpacing: .6,
                           ),
@@ -312,8 +433,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               Text(
                                 'PRADITA UNIVERSITY PORTAL',
                                 style: TextStyle(
-                                  color:
-                                      isDark ? colors.primary : campusGreen,
+                                  color: isDark ? colors.primary : campusGreen,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 11,
                                   letterSpacing: .7,
@@ -380,18 +500,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                   child: Row(
                                     children: [
                                       _buildDemoChip(
-                                        label: 'Mahasiswa',
-                                        icon: Icons.school_rounded,
-                                        color: isDark
-                                            ? const Color(0xFF8FE1AA)
-                                            : campusGreen,
-                                        email:
-                                            'mahasiswa@student.pradita.ac.id',
-                                        isSelected: _email.text ==
-                                            'mahasiswa@student.pradita.ac.id',
-                                      ),
-                                      const SizedBox(width: 8),
-                                      _buildDemoChip(
                                         label: 'Teknisi GA',
                                         icon: Icons.engineering_rounded,
                                         color: Colors.amber,
@@ -406,8 +514,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                             Icons.admin_panel_settings_rounded,
                                         color: Colors.redAccent,
                                         email: 'admin@pradita.ac.id',
-                                        isSelected:
-                                            _email.text == 'admin@pradita.ac.id',
+                                        isSelected: _email.text ==
+                                            'admin@pradita.ac.id',
                                       ),
                                     ],
                                   ),
@@ -422,15 +530,12 @@ class _LoginScreenState extends State<LoginScreen> {
                             textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
                               labelText: 'Email Mahasiswa / NIM Pradita',
-                              prefixIcon:
-                                  Icon(Icons.alternate_email_rounded),
-                              hintText:
-                                  'nama.mahasiswa@student.pradita.ac.id',
+                              prefixIcon: Icon(Icons.alternate_email_rounded),
+                              hintText: 'nama.mahasiswa@student.pradita.ac.id',
                             ),
-                            validator: (v) =>
-                                v == null || v.trim().length < 4
-                                    ? 'Masukkan email atau NIM'
-                                    : null,
+                            validator: (v) => v == null || v.trim().length < 4
+                                ? 'Masukkan email atau NIM'
+                                : null,
                           ),
                           const SizedBox(height: 14),
                           TextFormField(
@@ -522,6 +627,41 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ],
                           ),
+                          const SizedBox(height: 8),
+                          InkWell(
+                            onTap: () => _toggleBiometric(!_biometricOptIn),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  vertical: 4, horizontal: 2),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: Checkbox(
+                                      value: _biometricOptIn,
+                                      onChanged: (value) =>
+                                          _toggleBiometric(value ?? false),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      'Aktifkan login biometrik di perangkat ini',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                           const SizedBox(height: 18),
                           SizedBox(
                             width: double.infinity,
@@ -575,24 +715,31 @@ class _LoginScreenState extends State<LoginScreen> {
                           GoogleSignInButton(
                             label: 'Masuk dengan Akun Google',
                             isLoading: _googleLoading,
-                            onPressed:
-                                _loading || _googleLoading
-                                    ? null
-                                    : _loginWithGoogle,
+                            onPressed: _loading || _googleLoading
+                                ? null
+                                : _loginWithGoogle,
                           ),
                           const SizedBox(height: 12),
                           Row(
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  onPressed: () =>
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(const SnackBar(
-                                    content: Text(
-                                        'Sensor biometrik Pradita Gateway aktif.'),
-                                  )),
-                                  icon: const Icon(Icons.fingerprint, size: 19),
-                                  label: const Text('Biometrik'),
+                                  onPressed: _loading ||
+                                          _googleLoading ||
+                                          _biometricLoading
+                                      ? null
+                                      : _loginWithBiometrics,
+                                  icon: _biometricLoading
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.fingerprint, size: 19),
+                                  label: Text(_biometricLoading
+                                      ? 'Memverifikasi...'
+                                      : 'Masuk dengan biometrik'),
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -603,8 +750,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     context,
                                     AppRoutes.dashboard,
                                   ),
-                                  icon: const Icon(
-                                      Icons.visibility_outlined,
+                                  icon: const Icon(Icons.visibility_outlined,
                                       size: 18),
                                   label: const Text('Mode Tamu'),
                                 ),

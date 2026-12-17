@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,10 +15,14 @@ Future<void> showRoleSwitcherDialog(
   bool fromTechnicianScreen = false,
   bool fromAdminScreen = false,
 }) async {
+  // Keep the role picker current without requiring a manual refresh action.
+  await ref.read(userRoleProvider.notifier).refreshFromToken();
+  if (!context.mounted) return;
   final currentRole = ref.read(userRoleProvider);
-  final canSwitchToTechnician =
-      kDebugMode || currentRole.isTechnician || currentRole.isAdmin;
-  final canSwitchToAdmin = kDebugMode || currentRole.isAdmin;
+  // This dialog reflects the authenticated role; it must never grant a role
+  // by changing only Riverpod state. Role changes are provisioned by Admin.
+  final canSwitchToTechnician = currentRole.isTechnician;
+  final canSwitchToAdmin = currentRole.isAdmin;
 
   await showDialog<void>(
     context: context,
@@ -31,22 +34,6 @@ Future<void> showRoleSwitcherDialog(
               'Pilih Peran Pengguna',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
-          ),
-          IconButton(
-            tooltip: 'Segarkan peran dari server',
-            icon: const Icon(Icons.sync_rounded, size: 20),
-            onPressed: () async {
-              await ref.read(userRoleProvider.notifier).refreshFromToken();
-              if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-              if (context.mounted) {
-                final updated = ref.read(userRoleProvider);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Peran disinkronkan: ${updated.label}'),
-                  ),
-                );
-              }
-            },
           ),
         ],
       ),
@@ -63,7 +50,7 @@ Future<void> showRoleSwitcherDialog(
             trailing: currentRole == UserRole.student
                 ? const Icon(Icons.check_circle_rounded, color: _campusGreen)
                 : const Icon(Icons.arrow_forward_ios_rounded, size: 14),
-            onTap: () {
+            onTap: currentRole == UserRole.student ? () {
               final messenger = ScaffoldMessenger.maybeOf(context);
               Navigator.pop(dialogCtx);
               if (currentRole == UserRole.student) return;
@@ -84,7 +71,7 @@ Future<void> showRoleSwitcherDialog(
                   content: Text('Berpindah ke tampilan Mahasiswa / Dosen.'),
                 ),
               );
-            },
+            } : null,
           ),
           const Divider(),
           ListTile(
@@ -105,7 +92,7 @@ Future<void> showRoleSwitcherDialog(
                     ? const Icon(Icons.arrow_forward_ios_rounded, size: 14)
                     : const Icon(Icons.lock_outline_rounded, size: 16)),
             enabled: canSwitchToTechnician,
-            onTap: canSwitchToTechnician
+            onTap: currentRole == UserRole.technician
                 ? () {
                     final messenger = ScaffoldMessenger.maybeOf(context);
                     final navigator = Navigator.of(context);
@@ -163,7 +150,7 @@ Future<void> showRoleSwitcherDialog(
                     ? const Icon(Icons.arrow_forward_ios_rounded, size: 14)
                     : const Icon(Icons.lock_outline_rounded, size: 16)),
             enabled: canSwitchToAdmin,
-            onTap: canSwitchToAdmin
+            onTap: currentRole == UserRole.admin
                 ? () {
                     final messenger = ScaffoldMessenger.maybeOf(context);
                     final navigator = Navigator.of(context);

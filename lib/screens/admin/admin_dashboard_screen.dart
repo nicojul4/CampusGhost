@@ -125,9 +125,6 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           selectedIndex: 0,
           onDestinationSelected: (index) {
             if (index == 1) {
-              Navigator.pushReplacementNamed(
-                  context, AppRoutes.technicianTickets);
-            } else if (index == 2) {
               Navigator.pushReplacementNamed(context, AppRoutes.profile);
             }
           },
@@ -135,10 +132,6 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
             NavigationDestination(
               icon: Icon(Icons.admin_panel_settings_rounded),
               label: 'Panel Admin',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.engineering_rounded),
-              label: 'Tiket GA',
             ),
             NavigationDestination(
               icon: Icon(Icons.person_outline_rounded),
@@ -338,12 +331,6 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                   const Text(
                     'Penugasan & Moderasi Tiket',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => Navigator.pushNamed(
-                        context, AppRoutes.technicianTickets),
-                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                    label: const Text('Tampilan GA'),
                   ),
                 ],
               ),
@@ -591,10 +578,12 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           report: report,
           technicianName: chosenTech,
         );
-    ref.read(notificationsProvider.notifier).addNotification(
+    await ref.read(notificationsProvider.notifier).addNotificationForUser(
+          targetUserId: report.userId,
+          id: 'notif_status_${report.id}_inProgress',
           title: 'Penugasan Baru: ${report.category}',
           message:
-              'Administrator menugaskan $chosenTech untuk menangani kendala di ${report.locationId}.',
+              'Administrator menugaskan $chosenTech untuk menangani kendala Anda di ${report.locationId}.',
           category: report.category,
           type: CampusNotificationType.inProgress,
         );

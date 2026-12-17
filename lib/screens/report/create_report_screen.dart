@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../enums/report_category.dart';
-import '../../models/notification_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../providers/report_provider.dart';
@@ -473,13 +473,18 @@ class _CreateReportScreenState extends ConsumerState<CreateReportScreen> {
       if (!mounted) return;
 
       if (result.state == ReportSubmissionState.processed) {
-        ref.read(notificationsProvider.notifier).addNotification(
-              title: 'Laporan Baru: ${_category!.value} di $_locationId',
-              message:
-                  'Laporan kendala fasilitas Anda berhasil dicatat dan diteruskan ke tim teknisi/GA kampus.',
+        final reporterName =
+            ref.read(profileDisplayNameProvider).asData?.value ??
+                ref.read(authStateProvider).asData?.value?.displayName ??
+                ref.read(authStateProvider).asData?.value?.email?.split('@').first;
+        await ref.read(notificationsProvider.notifier).notifyReportCreated(
+              reportId: result.reportId,
+              locationId: _locationId!,
               category: _category!.value,
-              type: CampusNotificationType.info,
+              description: _description.text.trim(),
+              reporterName: reporterName,
             );
+        if (!mounted) return;
       }
 
       final message = switch (result.state) {

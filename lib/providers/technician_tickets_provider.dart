@@ -43,7 +43,9 @@ class TechnicianAction {
       assignedTo: techName,
     );
 
-    _ref.read(notificationsProvider.notifier).addNotification(
+    await _ref.read(notificationsProvider.notifier).addNotificationForUser(
+          targetUserId: report.userId,
+          id: 'notif_status_${report.id}_inProgress',
           title: '${report.category} di ${report.locationId} Sedang Diperbaiki',
           message:
               '$techName telah menerima tiket laporan Anda dan sedang melakukan perbaikan di lokasi.',
@@ -74,7 +76,9 @@ class TechnicianAction {
 
     final noteSuffix =
         effectiveNote != null ? ' Catatan: $effectiveNote' : '';
-    _ref.read(notificationsProvider.notifier).addNotification(
+    await _ref.read(notificationsProvider.notifier).addNotificationForUser(
+          targetUserId: report.userId,
+          id: 'notif_status_${report.id}_resolved',
           title: 'Perbaikan Selesai: ${report.category} di ${report.locationId}',
           message:
               'Fasilitas kampus telah selesai diperbaiki oleh $techName dan kembali normal.$noteSuffix',
@@ -91,7 +95,9 @@ class TechnicianAction {
       ownerUserId: report.userId,
     );
 
-    _ref.read(notificationsProvider.notifier).addNotification(
+    await _ref.read(notificationsProvider.notifier).addNotificationForUser(
+          targetUserId: report.userId,
+          id: 'notif_status_${report.id}_reopened_${DateTime.now().millisecondsSinceEpoch}',
           title: 'Pemeriksaan Lanjutan: ${report.category} di ${report.locationId}',
           message:
               'Tiket kendala fasilitas telah dibuka kembali untuk pemeriksaan lanjutan oleh petugas.',

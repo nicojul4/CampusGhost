@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/routes.dart';
 import '../../models/incident_model.dart';
-import '../../models/notification_model.dart';
 import '../../models/report_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/incident_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/notification_provider.dart';
@@ -79,13 +79,18 @@ class _IncidentDetailsState extends ConsumerState<_IncidentDetails> {
           );
       if (!context.mounted) return;
       if (result.state == ReportSubmissionState.processed) {
-        ref.read(notificationsProvider.notifier).addNotification(
-              title: 'Laporan Tambahan: ${incident.category}',
-              message:
-                  'Dukungan laporan Anda di ${incident.locationId} berhasil ditambahkan.',
+        final reporterName =
+            ref.read(profileDisplayNameProvider).asData?.value ??
+                ref.read(authStateProvider).asData?.value?.displayName ??
+                ref.read(authStateProvider).asData?.value?.email?.split('@').first;
+        await ref.read(notificationsProvider.notifier).notifyReportCreated(
+              reportId: result.reportId,
+              locationId: incident.locationId,
               category: incident.category,
-              type: CampusNotificationType.info,
+              reporterName: reporterName,
+              isQuickReport: true,
             );
+        if (!context.mounted) return;
       }
       final message = switch (result.state) {
         ReportSubmissionState.duplicate =>

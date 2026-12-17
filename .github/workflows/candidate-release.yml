@@ -38,14 +38,6 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build release APK
-        run: flutter build apk --release --build-number "$GITHUB_RUN_NUMBER"
-
-      - name: Print APK signing fingerprints
-        run: |
-          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
-
       - name: Select release tag
         id: release
         env:
@@ -57,12 +49,29 @@ jobs:
             echo "tag_name=$INPUT_TAG_NAME" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Build release APK
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          version_name="${RELEASE_TAG#v}"
+          flutter build apk --release \
+            --build-name "$version_name" \
+            --build-number "$GITHUB_RUN_NUMBER"
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "dist/CampusGhost-${version_name}-android.apk"
+
+      - name: Print APK signing fingerprints
+        run: |
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
+
       - name: Publish GitHub prerelease
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release.outputs.tag_name }}
           target_commitish: ${{ github.sha }}
-          name: Campus Ghost ${{ steps.release.outputs.tag_name }}
+          name: CampusGhost ${{ steps.release.outputs.tag_name }}
           prerelease: true
           generate_release_notes: true
-          files: build/app/outputs/flutter-apk/app-release.apk
+          files: dist/CampusGhost-*-android.apk

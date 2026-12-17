@@ -33,14 +33,16 @@ class CampusHeader extends ConsumerWidget implements PreferredSizeWidget {
     final savedDisplayName =
         ref.watch(profileDisplayNameProvider).asData?.value;
     final unreadNotifs = ref.watch(unreadNotificationsCountProvider);
-    final name = (savedDisplayName != null && savedDisplayName.trim().isNotEmpty)
-        ? savedDisplayName.trim()
-        : (user?.displayName?.trim().isNotEmpty == true
-            ? user!.displayName!.trim()
-            : user?.email?.split('@').first ?? 'Mahasiswa');
+    final name =
+        (savedDisplayName != null && savedDisplayName.trim().isNotEmpty)
+            ? savedDisplayName.trim()
+            : (user?.displayName?.trim().isNotEmpty == true
+                ? user!.displayName!.trim()
+                : user?.email?.split('@').first ?? 'Mahasiswa');
     final initial = name.isEmpty ? 'M' : name[0].toUpperCase();
 
     return AppBar(
+      automaticallyImplyLeading: false,
       titleSpacing: 16,
       title: Row(children: [
         ClipRRect(
@@ -93,7 +95,7 @@ class CampusHeader extends ConsumerWidget implements PreferredSizeWidget {
         ),
         IconButton(
           tooltip: 'Notifikasi Kampus',
-          onPressed: () => _openNotificationsSheet(context),
+          onPressed: () => showCampusNotificationsSheet(context),
           icon: Badge(
             isLabelVisible: unreadNotifs > 0,
             label: Text(
@@ -145,23 +147,24 @@ class CampusHeader extends ConsumerWidget implements PreferredSizeWidget {
       ],
     );
   }
+}
 
-  void _openNotificationsSheet(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) => const _CampusNotificationsSheet(),
-    );
-  }
+void showCampusNotificationsSheet(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (sheetContext) => const _CampusNotificationsSheet(),
+  );
 }
 
 class _CampusNotificationsSheet extends ConsumerWidget {
   const _CampusNotificationsSheet();
 
-  IconData _iconForCategory(String category) => switch (category.toLowerCase()) {
+  IconData _iconForCategory(String category) =>
+      switch (category.toLowerCase()) {
         'wifi' => Icons.wifi_rounded,
         'ac' => Icons.ac_unit_rounded,
         'lift' => Icons.elevator_outlined,
@@ -520,7 +523,8 @@ class ReportSummaryCard extends StatelessWidget {
                 if (coordinates != null && coordinates!.isNotEmpty) ...[
                   const SizedBox(height: 3),
                   Row(children: [
-                    const Icon(Icons.pin_drop_rounded, size: 12, color: campusGreen),
+                    const Icon(Icons.pin_drop_rounded,
+                        size: 12, color: campusGreen),
                     const SizedBox(width: 3),
                     Expanded(
                       child: Text(

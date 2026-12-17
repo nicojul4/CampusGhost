@@ -21,6 +21,8 @@ class LocalCampusStore {
   final StreamController<void> _changes = StreamController<void>.broadcast();
   late final Timer? _expiryRefresh;
 
+  Stream<void> get changes => _changes.stream;
+
   Stream<List<Map<String, dynamic>>> watchReports(String userId) async* {
     yield await readReports(userId);
     await for (final _ in _changes.stream) {
@@ -239,7 +241,76 @@ class LocalCampusStore {
     _changes.add(null);
   }
 
+  Future<List<Map<String, dynamic>>> readNotifications(String userId) =>
+      readJsonList(_notificationsKey(userId));
+
+  Future<void> saveNotifications(
+          String userId, List<Map<String, dynamic>> items) =>
+      saveJsonList(_notificationsKey(userId), items);
+
+  Future<bool> appendUserNotification(
+    String userId,
+    Map<String, dynamic> notification,
+  ) async {
+    final existing = await readNotifications(userId);
+    final id = notification['id'];
+    if (id != null && existing.any((item) => item['id'] == id)) {
+      return false;
+    }
+    await saveNotifications(userId, [notification, ...existing]);
+    return true;
+  }
+
+  Future<List<Map<String, dynamic>>> readRoleNotifications(String roleName) =>
+      readJsonList(_roleNotificationsKey(roleName));
+
+  Future<void> saveRoleNotifications(
+          String roleName, List<Map<String, dynamic>> items) =>
+      saveJsonList(_roleNotificationsKey(roleName), items);
+
+  Future<bool> appendRoleNotification(
+    String roleName,
+    Map<String, dynamic> notification,
+  ) async {
+    final existing = await readRoleNotifications(roleName);
+    final id = notification['id'];
+    if (id != null && existing.any((item) => item['id'] == id)) {
+      return false;
+    }
+    await saveRoleNotifications(roleName, [notification, ...existing]);
+    return true;
+  }
+
+  Future<Set<String>> readSeenRoleNotificationIds(String userId) async {
+    try {
+      final raw = await _storage.read(key: _seenRoleNotificationsKey(userId));
+      if (raw == null || raw.isEmpty) return {};
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return {};
+      return decoded.whereType<String>().toSet();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveSeenRoleNotificationIds(
+      String userId, Set<String> ids) async {
+    await _storage.write(
+      key: _seenRoleNotificationsKey(userId),
+      value: jsonEncode(ids.toList()),
+    );
+  }
+
   String _key(String userId) => 'campus_ghost_reports_$userId';
+
+  String _notificationsKey(String userId) =>
+      'campus_ghost_local_notifications_$userId';
+
+  String _roleNotificationsKey(String roleName) =>
+      'campus_ghost_role_notifications_$roleName';
+
+  String _seenRoleNotificationsKey(String userId) =>
+      'campus_ghost_seen_role_notifications_$userId';
 
   String _profilePhotoKey(String userId) =>
       'campus_ghost_profile_photo_$userId';

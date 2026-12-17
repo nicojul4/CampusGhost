@@ -152,9 +152,27 @@ class ProfileScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         leading: IconButton(
-          tooltip: 'Kembali ke beranda',
-          onPressed: () => Navigator.pop(context),
+          tooltip: role.isAdmin
+              ? 'Kembali ke Panel Admin'
+              : role.isTechnician
+                  ? 'Kembali ke Tiket GA'
+                  : 'Kembali ke Beranda',
+          onPressed: () {
+            if (role.isStudent) {
+              Navigator.maybePop(context).then((didPop) {
+                if (!didPop && context.mounted) {
+                  Navigator.pushReplacementNamed(context, AppRoutes.dashboard);
+                }
+              });
+              return;
+            }
+            final destination = role.isAdmin
+                ? AppRoutes.adminDashboard
+                : AppRoutes.technicianTickets;
+            Navigator.pushReplacementNamed(context, destination);
+          },
           icon: const Icon(Icons.arrow_back_rounded),
         ),
         title:
@@ -373,7 +391,7 @@ class ProfileScreen extends ConsumerWidget {
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: role.isAdmin ? 2 : 1,
+        selectedIndex: 1,
         onDestinationSelected: (index) {
           if (role.isTechnician) {
             if (index == 0) {
@@ -383,9 +401,6 @@ class ProfileScreen extends ConsumerWidget {
           } else if (role.isAdmin) {
             if (index == 0) {
               Navigator.pushReplacementNamed(context, AppRoutes.adminDashboard);
-            } else if (index == 1) {
-              Navigator.pushReplacementNamed(
-                  context, AppRoutes.technicianTickets);
             }
           } else {
             if (index == 0) Navigator.pop(context);
@@ -403,9 +418,6 @@ class ProfileScreen extends ConsumerWidget {
                     NavigationDestination(
                         icon: Icon(Icons.admin_panel_settings_rounded),
                         label: 'Panel Admin'),
-                    NavigationDestination(
-                        icon: Icon(Icons.engineering_rounded),
-                        label: 'Tiket GA'),
                     NavigationDestination(
                         icon: Icon(Icons.person_outline_rounded),
                         label: 'Profil'),

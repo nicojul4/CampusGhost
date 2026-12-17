@@ -7,6 +7,7 @@ import '../../enums/report_category.dart';
 import '../../enums/report_status.dart';
 import '../../enums/user_role.dart';
 import '../../models/report_model.dart';
+import '../../models/notification_model.dart';
 import '../../providers/incident_provider.dart';
 import '../../providers/location_provider.dart';
 import '../../providers/notification_provider.dart';
@@ -34,6 +35,8 @@ class _TechnicianTicketsScreenState
   String _categoryFilter = 'Semua';
   String _searchQuery = '';
   String? _processingReportId;
+  bool _hasInitialTicketSnapshot = false;
+  final Set<String> _knownTicketIds = {};
 
   @override
   void dispose() {
@@ -50,6 +53,28 @@ class _TechnicianTicketsScreenState
     };
     final role = ref.watch(userRoleProvider);
     final colors = Theme.of(context).colorScheme;
+    ref.listen(technicianTicketsProvider, (previous, next) {
+      final reports = next.asData?.value;
+      if (reports == null) return;
+      if (!_hasInitialTicketSnapshot) {
+        _knownTicketIds.addAll(reports.map((report) => report.id));
+        _hasInitialTicketSnapshot = true;
+        return;
+      }
+      for (final report in reports) {
+        if (_knownTicketIds.add(report.id) &&
+            report.userId != ref.read(activeUserIdProvider)) {
+          ref.read(notificationsProvider.notifier).addNotification(
+                id: 'notif_new_report_${report.id}',
+                title: 'Laporan fasilitas baru',
+                message:
+                    'Laporan ${report.category} diterima dari ${report.locationId} dan siap ditangani.',
+                category: report.category,
+                type: CampusNotificationType.info,
+              );
+        }
+      }
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -84,6 +109,20 @@ class _TechnicianTicketsScreenState
           ],
         ),
         actions: [
+          Consumer(
+            builder: (context, ref, _) {
+              final unread = ref.watch(unreadNotificationsCountProvider);
+              return IconButton(
+                tooltip: 'Notifikasi ($unread belum dibaca)',
+                onPressed: () => showCampusNotificationsSheet(context),
+                icon: Badge(
+                  isLabelVisible: unread > 0,
+                  label: Text('$unread'),
+                  child: const Icon(Icons.notifications_none_rounded),
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Log Sistem & Tracing',
             icon: const Icon(Icons.terminal_rounded),
@@ -132,15 +171,12 @@ class _TechnicianTicketsScreenState
           ),
         ),
         data: (reports) {
-          final pendingCount = reports
-              .where((r) => r.status == ReportStatus.active)
-              .length;
-          final inProgressCount = reports
-              .where((r) => r.status == ReportStatus.inProgress)
-              .length;
-          final resolvedCount = reports
-              .where((r) => r.status == ReportStatus.resolved)
-              .length;
+          final pendingCount =
+              reports.where((r) => r.status == ReportStatus.active).length;
+          final inProgressCount =
+              reports.where((r) => r.status == ReportStatus.inProgress).length;
+          final resolvedCount =
+              reports.where((r) => r.status == ReportStatus.resolved).length;
 
           final query = _searchQuery.trim().toLowerCase();
           final filtered = reports.where((report) {
@@ -503,9 +539,8 @@ class _TechnicianTicketsScreenState
       ReportStatus.resolved => campusGreen,
     };
 
-    final photoBytes = report.photoUrl != null
-        ? decodeReportPhoto(report.photoUrl)
-        : null;
+    final photoBytes =
+        report.photoUrl != null ? decodeReportPhoto(report.photoUrl) : null;
 
     return RepaintBoundary(
       child: Card(
@@ -626,7 +661,8 @@ class _TechnicianTicketsScreenState
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerHighest.withValues(alpha: 0.6),
+                    color:
+                        colors.surfaceContainerHighest.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
@@ -1029,7 +1065,8 @@ class _ResolveTicketDialogState extends State<_ResolveTicketDialog> {
                   .map(
                     (tpl) => ActionChip(
                       label: Text(tpl, style: const TextStyle(fontSize: 11)),
-                      onPressed: () => setState(() => _noteController.text = tpl),
+                      onPressed: () =>
+                          setState(() => _noteController.text = tpl),
                     ),
                   )
                   .toList(),

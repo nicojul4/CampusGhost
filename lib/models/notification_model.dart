@@ -19,6 +19,31 @@ class CampusNotification {
   final bool isRead;
   final CampusNotificationType type;
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'message': message,
+        'category': category,
+        'createdAt': createdAt.toIso8601String(),
+        'isRead': isRead,
+        'type': type.name,
+      };
+
+  factory CampusNotification.fromJson(Map<String, dynamic> json) {
+    return CampusNotification(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      message: json['message'] as String,
+      category: json['category'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      isRead: json['isRead'] as bool? ?? false,
+      type: CampusNotificationType.values.firstWhere(
+        (type) => type.name == json['type'],
+        orElse: () => CampusNotificationType.info,
+      ),
+    );
+  }
+
   CampusNotification copyWith({
     String? id,
     String? title,
